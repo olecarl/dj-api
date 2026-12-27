@@ -18,7 +18,7 @@ orientation while this file provides a compact behavior reference.
 Example:
 
 ```bash
-curl -X POST https://api.ddev.site/login_check \
+curl -X POST https://dj-api.ddev.site/login_check \
     -H 'Content-Type: application/json' \
     -d '{"username":"user@example.com","password":"your-password"}'
 ```
@@ -81,9 +81,10 @@ DTO containing a nested public user DTO. A missing user or profile returns 404.
 The browser UI uses Symfony's session-based firewall and is separate from JWT
 API authentication.
 
-- `GET|POST /login` provides a CSRF-protected form login.
+- `GET|POST /login` provides a CSRF-protected form login. Failed attempts are
+  throttled to five per minute.
 - `GET /dashboard` requires an authenticated user and displays their email,
-  roles, and optional profile text.
+  roles, optional profile text, and a link to the API documentation.
 - `POST /logout` is intercepted by the firewall, clears the session, and
   redirects to `/login`.
 - Anonymous dashboard visitors are redirected to login and returned to their
@@ -105,11 +106,20 @@ OpenAPI document is available at `/docs.jsonopenapi`. Documentation is public,
 but protected operations still require a JWT. API documentation and the
 profiler are disabled in production.
 
+## Production Safeguards
+
+- `App\Security\ProductionSecretsGuard` runs when the kernel boots. In the
+  `prod` environment, web requests fail fast if `APP_SECRET` or
+  `JWT_PASSPHRASE` is empty. Console commands are exempt.
+- API documentation and the profiler are disabled in production.
+
 ## Cross-Origin Requests
 
 Nelmio CORS handles requests under `/` and permits configured origins from
-`CORS_ALLOW_ORIGIN`. Supported methods include GET, OPTIONS, POST, PUT, PATCH,
-and DELETE. `Content-Type` and `Authorization` are accepted request headers.
+`CORS_ALLOW_ORIGIN` (by default, localhost and 127.0.0.1 on any port).
+Supported methods include GET, OPTIONS, POST, PUT, PATCH,
+and DELETE. `Content-Type` and `Authorization` are accepted request headers,
+and `Link` is exposed to browsers.
 
 ## CLI User Creation
 
@@ -132,10 +142,13 @@ ddev console app:user:create [email] [--role=ROLE_NAME]
 - Tests use SQLite at `data/database_test.sqlite`.
 - Doctrine migrations contain SQLite-specific paths where required.
 - Unit and Functional tests run in CI.
-- Acceptance tests target the live `https://api.ddev.site` environment and are
+- Acceptance tests target the live `https://dj-api.ddev.site` environment and are
   intended for local DDEV runs.
-- PHP CS Fixer, PHPStan, Psalm, container linting, Twig linting, and Doctrine
-  schema validation are part of the development pipeline.
+- PHP CS Fixer, PHPStan, Psalm, the Symfony requirements checker, container
+  linting, Twig linting, and Doctrine schema validation are part of the
+  development pipeline.
+- Browser assets are served by Symfony AssetMapper (Stimulus, Turbo, and
+  Bootstrap through `importmap.php`).
 
 See `tests/Functional/ApiContractCest.php`,
 `tests/Functional/UserResourceCest.php`, and
