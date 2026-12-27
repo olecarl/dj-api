@@ -231,6 +231,54 @@ final class CreateUserCommandCest
         $I->assertStringContainsString('cannot be empty', $tester->getDisplay());
     }
 
+    public function testCommandPromptsForEmailWhenArgumentIsOmitted(UnitTester $I): void
+    {
+        $persistedUser = null;
+        $entityManager = Stub::makeEmpty(EntityManagerInterface::class, [
+            'persist' => Expected::once(static function (User $user) use (&$persistedUser): void {
+                $persistedUser = $user;
+            }),
+            'flush' => Expected::once(),
+            'wrapInTransaction' => Expected::once(static fn (callable $operation): mixed => $operation()),
+        ]);
+        $userRepository = Stub::makeEmpty(UserRepositoryInterface::class, ['findOneBy' => Expected::once(null)]);
+        $passwordHasher = Stub::makeEmpty(UserPasswordHasherInterface::class, ['hashPassword' => Expected::once('hashed-password')]);
+        $validator = Stub::makeEmpty(ValidatorInterface::class, ['validate' => Expected::once(new ConstraintViolationList())]);
+
+        $tester = $this->createTester($entityManager, $userRepository, $passwordHasher, $validator);
+        $tester->setInputs(['  Prompted@Example.COM ', 'long-enough-password', 'long-enough-password']);
+
+        $status = $tester->execute([]);
+
+        $I->assertSame(Command::SUCCESS, $status);
+        $I->assertStringContainsString('Email:', $tester->getDisplay());
+        $I->assertSame('prompted@example.com', $persistedUser?->getEmail());
+    }
+
+    public function testCommandRetriesEmailPromptAfterInvalidAnswer(UnitTester $I): void
+    {
+        $entityManager = Stub::makeEmpty(EntityManagerInterface::class, [
+            'persist' => Expected::once(),
+            'flush' => Expected::once(),
+            'wrapInTransaction' => Expected::once(static fn (callable $operation): mixed => $operation()),
+        ]);
+        $userRepository = Stub::makeEmpty(UserRepositoryInterface::class, ['findOneBy' => Expected::once(null)]);
+        $passwordHasher = Stub::makeEmpty(UserPasswordHasherInterface::class, ['hashPassword' => 'hashed-password']);
+        $validator = Stub::makeEmpty(ValidatorInterface::class, [
+            'validate' => Expected::exactly(2, static fn (string $value): ConstraintViolationList => 'not-an-email' === $value
+                ? new ConstraintViolationList([new ConstraintViolation('Enter a valid email address.', null, [], null, '', $value)])
+                : new ConstraintViolationList()),
+        ]);
+
+        $tester = $this->createTester($entityManager, $userRepository, $passwordHasher, $validator);
+        $tester->setInputs(['not-an-email', 'user@example.com', 'long-enough-password', 'long-enough-password']);
+
+        $status = $tester->execute([]);
+
+        $I->assertSame(Command::SUCCESS, $status);
+        $I->assertStringContainsString('valid email', $tester->getDisplay());
+    }
+
     private function createTester(
         EntityManagerInterface $entityManager,
         UserRepositoryInterface $userRepository,

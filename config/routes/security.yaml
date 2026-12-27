@@ -2,5 +2,5 @@ api_login_check:
     path: /login_check
     methods: [POST]
 _security_logout:
-    resource: security.route_loader.logout
+    resource: security.route_loader
     type: service

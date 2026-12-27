@@ -61,6 +61,39 @@ final class DashboardCest
         $I->see('Invalid email or password.');
     }
 
+    public function testAuthenticatedUserVisitingLoginIsRedirectedToDashboard(FunctionalTester $I): void
+    {
+        $this->createUser($I, 'user@example.com', 'correct horse battery staple');
+
+        $I->amOnPage('/login');
+        $I->submitForm('form', [
+            '_username' => 'user@example.com',
+            '_password' => 'correct horse battery staple',
+        ]);
+        $I->amOnPage('/login');
+
+        $I->seeCurrentUrlEquals('/dashboard');
+        $I->see('Signed in as user@example.com');
+    }
+
+    public function testRepeatedFailedLoginsAreThrottled(FunctionalTester $I): void
+    {
+        $email = \sprintf('throttled-%s@example.com', bin2hex(random_bytes(4)));
+        $this->createUser($I, $email, 'correct horse battery staple');
+
+        for ($attempt = 0; $attempt < 5; ++$attempt) {
+            $I->amOnPage('/login');
+            $I->submitForm('form', ['_username' => $email, '_password' => 'wrong password']);
+            $I->see('Invalid email or password.');
+        }
+
+        $I->amOnPage('/login');
+        $I->submitForm('form', ['_username' => $email, '_password' => 'correct horse battery staple']);
+
+        $I->seeCurrentUrlEquals('/login');
+        $I->dontSee('Signed in as');
+    }
+
     public function testUserCanLogout(FunctionalTester $I): void
     {
         $this->createUser($I, 'user@example.com', 'correct horse battery staple');

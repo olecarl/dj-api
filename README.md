@@ -1,8 +1,8 @@
-# RESTful Web API Framework
+# DJ API
 
-[![Symfony](https://github.com/olecarl/api/actions/workflows/symfony.yml/badge.svg?branch=master)](https://github.com/olecarl/api/actions/workflows/symfony.yml)
+[![Symfony](https://github.com/olecarl/dj-api/actions/workflows/symfony.yml/badge.svg?branch=master)](https://github.com/olecarl/dj-api/actions/workflows/symfony.yml)
 
-A Symfony 8 REST API built with API Platform 4. The application exposes user
+A Symfony 8.2 REST API built with API Platform 4.4. The application exposes user
 and user-profile resources, authenticates API clients with JWTs, and includes a
 small session-based browser dashboard for human users. Local development runs
 inside DDEV and uses PostgreSQL; automated tests use SQLite.
@@ -34,11 +34,12 @@ providers, Doctrine, security, and serialization to handle each request.
 | Category | Technology |
 |----------|------------|
 | Language | PHP 8.5 |
-| Framework | Symfony 8.1, API Platform 4.3 |
+| Framework | Symfony 8.2, API Platform 4.4 |
 | Database | PostgreSQL 17 in development, SQLite in tests |
-| ORM | Doctrine ORM 3.6 |
-| Authentication | LexikJWTAuthenticationBundle and Symfony Security |
-| Testing | Codeception 5.3, PHPUnit 12.5 |
+| ORM | Doctrine ORM 3.8 |
+| Authentication | LexikJWTAuthenticationBundle 3.2 and Symfony Security |
+| Frontend assets | Symfony AssetMapper with Stimulus, Turbo, and Bootstrap |
+| Testing | Codeception 5.4, PHPUnit 12.5 |
 | Static analysis | PHPStan level max, Psalm error level 1 |
 | Code style | PHP CS Fixer 3 |
 | Local environment | DDEV and Docker |
@@ -49,14 +50,14 @@ providers, Doctrine, security, and serialization to handle each request.
 - [DDEV](https://ddev.com)
 
 DDEV is configured in `.ddev/config.yaml` with PHP 8.5, an Nginx/FPM
-webserver, PostgreSQL 17, and the `api.ddev.site` hostname.
+webserver, PostgreSQL 17, and the `dj-api.ddev.site` hostname.
 
 ## Installation
 
 ```bash
 # Clone the repository
-git clone https://github.com/olecarl/api
-cd api
+git clone https://github.com/olecarl/dj-api
+cd dj-api
 
 # Start the PHP and PostgreSQL containers
 ddev start
@@ -104,7 +105,7 @@ ddev console about
 ddev adminer
 ```
 
-The main local URL is `https://api.ddev.site`.
+The main local URL is `https://dj-api.ddev.site`.
 
 ## API
 
@@ -134,7 +135,7 @@ query parameter. The configured maximum page size is 50:
 Request a token with the user's email in the `username` field:
 
 ```bash
-curl -X POST https://api.ddev.site/login_check \
+curl -X POST https://dj-api.ddev.site/login_check \
     -H 'Content-Type: application/json' \
     -d '{"username":"user@example.com","password":"your-password"}'
 ```
@@ -142,10 +143,10 @@ curl -X POST https://api.ddev.site/login_check \
 Use the returned token on API requests:
 
 ```bash
-curl https://api.ddev.site/me \
+curl https://dj-api.ddev.site/me \
     -H 'Authorization: Bearer <token>'
 
-curl https://api.ddev.site/users \
+curl https://dj-api.ddev.site/users \
     -H 'Authorization: Bearer <token>'
 ```
 
@@ -164,7 +165,7 @@ API Platform negotiates the following response formats:
 - XML: `application/xml`
 - YAML: `application/x-yaml`
 
-Swagger UI is available at [`/docs`](https://api.ddev.site/docs) in development
+Swagger UI is available at [`/docs`](https://dj-api.ddev.site/docs) in development
 and test environments. The OpenAPI document is available at
 `/docs.jsonopenapi`. The docs are public so they can be viewed before login,
 but protected API operations still require a JWT. Documentation and the API
@@ -175,19 +176,21 @@ profiler are disabled in production.
 The browser UI is separate from the stateless API authentication:
 
 - `GET|POST /login` renders and processes the Symfony form login.
-- `GET /dashboard` displays the authenticated email, roles, and optional
-  profile text.
+- `GET /dashboard` displays the authenticated email, roles, optional profile
+  text, and a link to the API documentation.
 - `POST /logout` invalidates the session and redirects to `/login`.
 
-The login and logout forms use CSRF protection. An unauthenticated dashboard
+The login and logout forms use CSRF protection, and failed browser logins are
+rate-limited to five per minute. An unauthenticated dashboard
 visitor is redirected to `/login` and is returned to the originally requested
 page after successful authentication.
 
 ## Project Structure
 
 ```text
-.ddev/          Local DDEV and Docker configuration
+.ddev/          Local DDEV and Docker configuration (includes the Adminer add-on)
 .github/        GitHub Actions workflow
+assets/         AssetMapper JavaScript (Stimulus controllers) and CSS
 config/         Symfony, security, Doctrine, API Platform, and routing config
 data/           SQLite test database
 migrations/     Doctrine schema migrations
@@ -199,6 +202,8 @@ src/
   DataFixtures/ Doctrine fixtures; currently no application seed data
   Entity/       Doctrine entities and reusable entity traits
   Repository/   Repository implementations and query interfaces
+  Security/     Custom security classes (production secrets guard)
+  Service/      Reserved for application services; currently empty
   State/        API Platform providers and IRI conversion customization
 templates/      Twig templates for the browser UI
 tests/
@@ -226,6 +231,16 @@ canonical `/users/{uuid}` resource path.
 
 For `/users/{userId}/profile`, `UserProfileProvider` loads the user and its
 one-to-one profile, then reuses `UserProvider` to map the nested user DTO.
+
+## Production Configuration
+
+- Set `APP_SECRET` and `JWT_PASSPHRASE` through real environment variables or
+  Symfony secrets. In the `prod` environment the kernel refuses to handle web
+  requests while either is empty; console commands are exempt so build steps
+  such as cache warmup still work.
+- Set `APP_ENV=prod` and `APP_DEBUG=0`; the committed `.env` defaults to dev.
+- Set `CORS_ALLOW_ORIGIN` to an explicit, anchored origin pattern. The default
+  only allows localhost.
 
 ## Database And Migrations
 
@@ -258,7 +273,7 @@ The Composer scripts are intended to run inside DDEV:
 | `ddev composer build` | Full pipeline: prepare, lint, check, and test |
 | `ddev composer prepare` | Validate Composer config and auto-fix PHP style |
 | `ddev composer lint` | Lint the Symfony container and Twig templates |
-| `ddev composer check` | Run PHP CS Fixer in check mode, PHPStan, and Psalm |
+| `ddev composer check` | Run PHP CS Fixer in check mode, PHPStan, Psalm, and the Symfony requirements checker |
 | `ddev composer test` | Validate the Doctrine schema and run Codeception |
 | `ddev composer report` | Generate Codeception HTML and PHP Metrics reports |
 
@@ -270,8 +285,9 @@ ddev exec vendor/bin/codecept run Functional
 ddev exec vendor/bin/codecept run Acceptance
 ```
 
-Acceptance tests use PhpBrowser against `https://api.ddev.site` and require a
-running DDEV environment. CI runs only the Unit and Functional suites.
+Acceptance tests use PhpBrowser against `https://dj-api.ddev.site` and require a
+running DDEV environment. CI installs the exact versions in `composer.lock` and runs only the Unit and
+Functional suites.
 
 Run one functional test file with:
 

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Symfony 8.1 + API Platform 4.3 REST API. Local development uses DDEV with PHP
+Symfony 8.2 + API Platform 4.4 REST API. Local development uses DDEV with PHP
 8.5, Nginx/FPM, and PostgreSQL 17. The public API uses a DTO-first design and
 the browser dashboard uses a separate session-based firewall.
 
@@ -13,7 +13,7 @@ console commands with `ddev` when running locally.
 ddev composer build      # Full pipeline: prepare -> lint -> check -> test
 ddev composer prepare    # composer validate --strict + auto-fix PHP CS Fixer
 ddev composer lint       # Lint Symfony container and Twig templates
-ddev composer check      # PHP CS Fixer check, PHPStan, and Psalm
+ddev composer check      # PHP CS Fixer check, PHPStan, Psalm, requirements checker
 ddev composer test       # Doctrine schema validation + Codeception
 ddev composer report     # Codeception HTML report + PHP Metrics
 ```
@@ -63,6 +63,8 @@ JWT-only or assume that API and browser authentication share a session.
 - `/login`, `/dashboard`, and `/logout` use the stateful `main` firewall.
 - `/dashboard` is protected and redirects anonymous visitors to `/login`.
 - `/login` and `/logout` use CSRF protection.
+- Failed `/login` attempts are throttled (five per minute) by `login_throttling`
+  on the `main` firewall.
 - `DashboardController` renders Twig templates; it is not an API resource
   controller.
 - The `/logout` controller method is intercepted by the firewall and should
@@ -99,6 +101,7 @@ Relevant configuration is in `config/packages/security.yaml`,
 ```text
 .ddev/          DDEV and Docker configuration
 .github/        GitHub Actions workflow
+assets/         AssetMapper JavaScript (Stimulus) and CSS
 config/         Symfony, routing, security, service, and bundle configuration
 migrations/     Doctrine migrations
 public/         HTTP document root and front controller
@@ -109,16 +112,26 @@ src/
   DataFixtures/ Doctrine fixtures; currently empty
   Entity/       Doctrine entities and shared traits
   Repository/   Repository implementations and interfaces
+  Security/     Custom security classes (production secrets guard)
+  Service/      Reserved for application services; currently empty
   State/        API Platform providers and IRI customization
+templates/      Twig templates for the browser UI
 tests/
   Unit/         Isolated component tests
   Functional/   Symfony kernel, HTTP, Doctrine, security, and serialization
-  Acceptance/   PhpBrowser tests against https://api.ddev.site
+  Acceptance/   PhpBrowser tests against https://dj-api.ddev.site
 ```
 
 Symfony discovers application services from `src/` through
 `config/services.yaml` with autowiring and autoconfiguration. Explicit service
 decoration or other special wiring belongs in that file.
+
+## Production Secrets
+
+`App\Kernel::boot()` calls `App\Security\ProductionSecretsGuard`, which throws
+in the `prod` environment for non-CLI requests when `APP_SECRET` or
+`JWT_PASSPHRASE` is empty. Do not add default values for these in committed
+`.env` files.
 
 ## Persistence And Database
 
@@ -209,8 +222,8 @@ Read these tests for examples:
 
 `.github/workflows/symfony.yml` runs on pushes to `master` and `develop` and
 on pull requests targeting `master`. It uses PHP 8.5, installs dependencies
-with `composer update`, creates the SQLite test database, runs `composer
-check`, and executes:
+with `composer install` from `composer.lock`, creates the SQLite test
+database, runs `composer check`, and executes:
 
 ```bash
 vendor/bin/codecept run --fail-fast Unit Functional
